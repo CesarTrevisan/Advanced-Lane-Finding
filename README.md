@@ -3,6 +3,62 @@
 
 ---
 
+## `lane_finding/` package (modernized implementation)
+
+The original pipeline lived entirely inside `Project 4.ipynb` as a sequence
+of notebook cells using six module-level globals. That notebook is kept
+untouched below as the original exploratory writeup, but the maintained,
+importable implementation now lives in the `lane_finding/` package:
+
+| Module | Responsibility |
+|---|---|
+| `calibration.py` | `CameraCalibrator` - calibrates once from chessboard images and caches the matrix/distortion coefficients to disk |
+| `threshold.py` | Sobel/HLS threshold functions, plus `combined_threshold()`, a more robust default using the HLS L channel and a LAB B-channel yellow mask |
+| `perspective.py` | `PerspectiveTransformer` - computes the warp/unwarp matrices once and reuses them |
+| `lane.py` | `Line` - per-line polynomial fit with history smoothing and sanity checks across frames, plus sliding-window and search-around-poly pixel finding |
+| `pipeline.py` | `LaneFinder` - stateful orchestrator (`process_image` / `process_video`) tying everything together |
+| `cli.py` | `python -m lane_finding.cli image\|video ...` command-line entry point |
+
+### What changed vs. the notebook
+
+* **Fixed a major bug**: `cal_undistort()` called `cv2.calibrateCamera()` on
+  every single video frame (it was invoked from inside `binary()`, which ran
+  per-frame). `CameraCalibrator` now calibrates once and reuses the result.
+* **Fixed a global-state bug**: `draw_lane()` referenced the notebook's
+  global `image` variable for the output frame size instead of its own
+  `img` parameter.
+* **No frame-to-frame memory**: every frame ran a full sliding-window search
+  from scratch with no smoothing or sanity checking, so a single bad frame
+  produced a visibly glitchy lane. `Line` now keeps a short history of
+  recent fits, smooths them, rejects implausible fits, and uses the cheaper
+  search-around-the-previous-poly technique once tracking is established
+  (this code path existed unused in the notebook).
+* **More robust thresholding**: the original mask was grayscale Sobel-x OR
+  HLS S-channel, which struggles with shadows and the challenge videos.
+  `combined_threshold()` uses the HLS L channel for the gradient (less
+  shadow-sensitive than grayscale) and adds a LAB B-channel yellow mask.
+* **Added vehicle offset from lane center**, not just curvature.
+* **Modernized deprecated APIs**: `np.int`/`np.float` (removed in current
+  NumPy) and `moviepy.editor` / `clip.fl_image` (removed in MoviePy 2.x;
+  replaced with `from moviepy import VideoFileClip` and
+  `clip.image_transform`).
+* Replaced six module-level globals with explicit, testable classes; added
+  type hints throughout.
+
+### Usage
+
+```bash
+pip install -r requirements.txt
+
+# single image
+python -m lane_finding.cli image test_images/test1.jpg -o output_images/test1.jpg
+
+# full video
+python -m lane_finding.cli video project_video.mp4 -o out_project_video.mp4
+```
+
+---
+
 **Advanced Lane Finding Project**
 
 The goals / steps of this project are the following:
